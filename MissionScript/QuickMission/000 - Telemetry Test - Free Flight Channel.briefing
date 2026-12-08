@@ -1,0 +1,26 @@
+﻿[Info]
+<Name>
+Info
+<Slide>
+001 - Free Flight - Channel.jpg
+<Caption>
+Telemetry Test - Free Flight - Channel
+<Slide>
+001 - Free Flight - Channel LG.jpg
+<Caption>
+Plane Groups: 1
+Starting Area: English Channel
+Starting Altitude: 2,000 m
+
+Description:
+Free flight with the Z_Overload telemetry script.
+Publishes G load and 3-axis acceleration to CLODDeviceLink slots 849-852,
+shows them on the HUD and logs %TEMP%\ClodOverloadTelemetry.csv.
+No enemy opposition.
+[2]
+<Name>
+Group 1
+<Description>
+Player Briefing
+
+Telemetry test. Fly 10 s each: level flight, full-throttle acceleration, a pull-up, and a level 60 degree bank turn.

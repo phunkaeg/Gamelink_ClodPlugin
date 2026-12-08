@@ -14,7 +14,7 @@ namespace IL2CloDPlugin
 {
     [Export(typeof(Game))]
     [ExportMetadata("Name", "IL-2 Cliffs of Dover")]
-    [ExportMetadata("Version", "0.5")]
+    [ExportMetadata("Version", "0.6")]
     internal class IL2CloDPlugin : Game
     {
         private const int STEAM_APP_ID = 754530;
@@ -81,6 +81,22 @@ namespace IL2CloDPlugin
         private const int SLOT_1490 = 1490;
         private const int SLOT_1010 = 1010;
 
+        // Z_Overload (ParameterTypes 85): acceleration in g, aircraft body axes, specific force
+        // (what an accelerometer / the pilot feels, gravity included).
+        //   850 = x, + forward
+        //   851 = y, + left
+        //   852 = z, + up  -> this is the G load, about 1.0 in level flight
+        // Runtime-verified (HOTSEAT 2026-12-08, 0.08 g RMS vs position-derived acceleration).
+        // Stock CloD never fills these: no cockpit gauge queries Z_Overload. They are only live
+        // while a mission script publishes them (ClodOverloadTelemetry). Otherwise the slots hold
+        // the -999999.999999 sentinel and the channels below read 0.
+        // Do not use slot 849 (subtype -1) as G: it adds 1 to a value that already contains
+        // gravity, so it reads about 2.0 in level flight.
+        private const int SLOT_ACCEL_X_850 = 850;
+        private const int SLOT_ACCEL_Y_851 = 851;
+        private const int SLOT_ACCEL_Z_852 = 852;
+        private const double AccelLimitG = 15.0;
+
         // Output channels
         private const int IDX_YAW_SIGNED = 0;
         private const int IDX_PITCH_RAW = 1;
@@ -106,7 +122,13 @@ namespace IL2CloDPlugin
         private const int IDX_SLOT_1490 = 19;
         private const int IDX_SLOT_1010 = 20;
 
-        private const int CHANNEL_COUNT = 21;
+        // Appended after the existing channels so saved profiles keep their indices.
+        private const int IDX_ACCEL_X_850 = 21;
+        private const int IDX_ACCEL_Y_851 = 22;
+        private const int IDX_G_LOAD_852 = 23;    // raw z, ~1.0 level (0 when unavailable)
+        private const int IDX_G_EXCESS_852 = 24;  // z - 1, ~0 level: use this for motion cues
+
+        private const int CHANNEL_COUNT = 25;
 
         // Dynamic channels that should gently settle while paused.
         private static readonly int[] DynamicChannelIndices = new int[]
@@ -115,7 +137,10 @@ namespace IL2CloDPlugin
             IDX_I_VELOCITYIAS_M1_1609,
             IDX_I_VARIOMETER_M1_1629,
             IDX_I_SLIP_M1_1639,
-            IDX_I_TURN_M1_1749
+            IDX_I_TURN_M1_1749,
+            IDX_ACCEL_X_850,
+            IDX_ACCEL_Y_851,
+            IDX_G_EXCESS_852
         };
 
         private Thread readThread;
@@ -213,7 +238,12 @@ namespace IL2CloDPlugin
                 "I_AH_1762",
 
                 "Slot_1490",
-                "Slot_1010"
+                "Slot_1010",
+
+                "Accel_X_Fwd_850",
+                "Accel_Y_Left_851",
+                "G_Load_852",
+                "G_Minus1_852"
             };
         }
 
@@ -225,7 +255,7 @@ namespace IL2CloDPlugin
 
         public void Init()
         {
-            Console.WriteLine("IL2 CLOD INIT v0.5");
+            Console.WriteLine("IL2 CLOD INIT v0.6");
             stop = false;
             returnedHome = false;
 
@@ -445,6 +475,17 @@ namespace IL2CloDPlugin
             // Keep a couple of previously discovered extras around
             target[IDX_SLOT_1490] = ReadSlotOrZero(SLOT_1490, -100000.0, 100000.0);
             target[IDX_SLOT_1010] = ReadSlotOrZero(SLOT_1010, -100000.0, 100000.0);
+
+            // Z_Overload: the three slots are written together, so treat them as one sample.
+            double ax = ReadValidatedSlot(SLOT_ACCEL_X_850, -AccelLimitG, AccelLimitG);
+            double ay = ReadValidatedSlot(SLOT_ACCEL_Y_851, -AccelLimitG, AccelLimitG);
+            double az = ReadValidatedSlot(SLOT_ACCEL_Z_852, -AccelLimitG, AccelLimitG);
+            bool accelValid = !double.IsNaN(ax) && !double.IsNaN(ay) && !double.IsNaN(az);
+
+            target[IDX_ACCEL_X_850] = accelValid ? (float)ax : 0f;
+            target[IDX_ACCEL_Y_851] = accelValid ? (float)ay : 0f;
+            target[IDX_G_LOAD_852] = accelValid ? (float)az : 0f;
+            target[IDX_G_EXCESS_852] = accelValid ? (float)(az - 1.0) : 0f;
 
             return true;
         }

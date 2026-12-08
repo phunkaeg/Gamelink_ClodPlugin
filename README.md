@@ -119,6 +119,7 @@ The plugin currently:
 - reads CLODDeviceLink directly
 - exposes confirmed orientation channels
 - exposes several newly identified instrument / legacy telemetry channels
+- exposes acceleration / G from Z_Overload slots 850..852 (needs a mission script, see below)
 - provides soft-limited pose channels for motion use
 - includes pause detection based on frozen telemetry
 - includes smooth settle / hold while paused
@@ -134,6 +135,41 @@ A simple and working GameLink profile has already been tested with the YawVR emu
 - Yaw_Signed_840 -> YAW
 
 This works well enough to prove the end-to-end telemetry path from Cliffs of Dover to GameLink.
+
+### Acceleration / G (Z_Overload, slots 850..852)
+
+Why Z_Overload was always empty: the game's DeviceLink exporter only publishes a parameter when a
+cockpit gauge asks for it (plus orientation, which is hard-coded). No gauge asks for Z_Overload, so
+slots 849..852 never get written in stock missions. The aircraft does implement it.
+
+A mission script can fill them: each game tick it calls
+`AiAircraft.getParameter(ParameterTypes.Z_Overload, 0..2)` on the player's aircraft and writes the
+results into the CLODDeviceLink map at slots 850..852 (byte offsets 6800, 6808, 6816). The script
+and install steps (including a ready-made quick mission) are in [MissionScript/](MissionScript/).
+
+What the values are (runtime-verified against acceleration derived from the aircraft's position,
+0.08 g RMS): **specific force in g, in aircraft body axes**, i.e. what an accelerometer or the
+pilot feels, gravity included.
+
+| Slot | Channel | Meaning |
+|---|---|---|
+| 850 | `Accel_X_Fwd_850` | longitudinal, + forward (thrust / braking) |
+| 851 | `Accel_Y_Left_851` | lateral, + left (sideslip / skid) |
+| 852 | `G_Load_852` | vertical, + up: the G meter, about 1.0 in level flight |
+| 852 | `G_Minus1_852` | `G_Load_852 - 1`, about 0 in level flight: use this for heave-style cues |
+
+Notes:
+
+- Don't use slot 849 as G. It adds 1 to a value that already contains gravity, so it reads about
+  2.0 in level flight.
+- Because gravity is already included, don't add it again from pitch and roll.
+- Without the mission script the slots hold the `-999999.999999` sentinel and all four channels
+  read 0. `G_Load_852` reading 0 in flight means the script is not running.
+- Values outside ±15 g are rejected as invalid.
+- The accel channels settle to 0 while the game is paused, like the other dynamic channels.
+- Mission scripts run only in missions that include them, and in multiplayer they run on the
+  server, so multiplayer clients won't get these values.
+- New channels are appended after the existing ones, so saved profiles keep their mappings.
 
 ## Telemetry Visualization Tools
 
@@ -151,7 +187,7 @@ The next main goals are:
 
 - improve the plugin with better force-based motion cues
 - use newly recovered telemetry more effectively
-- incorporate Z_Overload / acceleration if re-exposed by source-code updates
+- build motion cues on the Z_Overload acceleration channels (850..852)
 - use RPM / IAS / slip / turn / variometer data for richer effects
 - explore vibration, wind, and transducer outputs
 - potentially build telemetry bridges for other software such as Sim Racing Studio

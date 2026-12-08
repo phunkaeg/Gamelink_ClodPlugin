@@ -1,0 +1,2 @@
+# Game files: keep CRLF + BOM exactly as the game ships them
+*.briefing -text
